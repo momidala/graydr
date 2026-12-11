@@ -1,0 +1,4 @@
+provider: gcp
+reg:
+  name: test-registry
+  region: us-central1

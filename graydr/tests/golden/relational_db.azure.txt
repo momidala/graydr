@@ -1,0 +1,30 @@
+// graydr governance metadata
+// security_tier: medium
+// compliance_frameworks: SOC2,HIPAA
+// cost_tier: premium
+// data_classification: confidential
+// disaster_recovery_tier: tier1
+// approval_required: false
+resource MainDbServer 'Microsoft.DBforPostgreSQL/flexibleServers@2023-06-01-preview' = {
+  name: 'test-db'
+  location: 'eastus'
+  sku: {
+    name: 'GP_Standard_D2s_v3'
+    tier: 'GeneralPurpose'
+  }
+  properties: {
+    administratorLogin: 'dbadmin'
+    administratorLoginPassword: 'test-password-not-real'
+    storage: {
+      storageSizeGB: 32
+    }
+    version: '15'
+    // Public-access mode: VNet injection requires a subnet delegated
+    // to Microsoft.DBforPostgreSQL/flexibleServers plus a linked
+    // private DNS zone — both deployment-specific. Add a `network:`
+    // block with delegatedSubnetResourceId + privateDnsZoneArmResourceId
+    // to switch to private access.
+  }
+}
+
+output db_endpoint string = '${MainDbServer.properties.fullyQualifiedDomainName}'

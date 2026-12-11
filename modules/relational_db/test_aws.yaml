@@ -1,0 +1,9 @@
+provider: aws
+db:
+  name: test-db
+  region: us-east-1
+  db_username: dbadmin
+  db_password: test-password-not-real
+  instance_class: db.t3.medium
+  vpc_id: vpc-12345678
+  subnet_ids: "[subnet-0a1b2c3d, subnet-0a1b2c4e]"

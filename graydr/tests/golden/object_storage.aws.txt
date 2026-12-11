@@ -1,0 +1,16 @@
+# graydr governance metadata
+# security_tier: medium
+# compliance_frameworks: SOC2
+# cost_tier: standard
+# data_classification: internal
+# disaster_recovery_tier: tier2
+# approval_required: false
+Resources:
+  MainStorageBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: test-bucket-graydr
+
+Outputs:
+  BucketUrl: # template output: bucket_url
+    Value: !GetAtt MainStorageBucket.RegionalDomainName

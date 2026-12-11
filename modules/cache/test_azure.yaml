@@ -1,0 +1,5 @@
+provider: azure
+cache:
+  name: test-cache
+  region: eastus
+  node_type: ""

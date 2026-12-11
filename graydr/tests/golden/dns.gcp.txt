@@ -1,0 +1,18 @@
+# graydr governance metadata
+# security_tier: low
+# cost_tier: low
+# data_classification: public
+# disaster_recovery_tier: tier2
+# approval_required: false
+resource "google_dns_managed_zone" "MainDns" {
+  name     = "example.com"
+  dns_name = "example.com."
+  # dns_name requires a trailing dot per GCP Cloud DNS requirements
+}
+
+output "dns_zone_id" {
+  value = "${google_dns_managed_zone.MainDns.id}"
+}
+output "dns_nameserver" {
+  value = "${google_dns_managed_zone.MainDns.name_servers.0}"
+}

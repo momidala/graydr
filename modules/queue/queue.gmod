@@ -1,0 +1,94 @@
+module "queue" {
+  metadata {
+    description            = "Cross-cloud managed message queue provisioning SQS (AWS), Service Bus (Azure), and Pub/Sub (GCP)."
+    version                = "1.0.0"
+    security_tier          = "medium"
+    cost_tier              = "variable"
+    data_classification    = "internal"
+    disaster_recovery_tier = "tier2"
+    approval_required      = false
+  }
+
+  interface {
+    inputs {
+      name = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+      region = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+    }
+    outputs {
+      queue_url  = {}
+      queue_name = {}
+    }
+  }
+
+  validation {
+    rule "name_required" {
+      condition     = "$name != \"\""
+      error_message = "name must not be empty"
+      severity      = "error"
+    }
+  }
+
+  generate {
+    case "provider" {
+      aws {
+        code = <<-EOT
+          Resources:
+            ${resource_id}Queue:
+              Type: AWS::SQS::Queue
+              Properties:
+                QueueName: $name
+        EOT
+        outputs {
+          queue_url  = "!Ref $${resource_id}Queue"
+          queue_name = "!GetAtt $${resource_id}Queue.QueueName"
+        }
+      }
+      azure {
+        code = <<-EOT
+          resource ${resource_id}ServiceBusNamespace 'Microsoft.ServiceBus/namespaces@2021-11-01' = {
+            name: '$name-ns'
+            location: '$region'
+            sku: {
+              name: 'Standard'
+              tier: 'Standard'
+            }
+          }
+
+          resource ${resource_id}ServiceBusQueue 'Microsoft.ServiceBus/namespaces/queues@2021-11-01' = {
+            parent: ${resource_id}ServiceBusNamespace
+            name: '$name'
+          }
+        EOT
+        outputs {
+          # Service Bus has no per-queue URL; the namespace endpoint is the
+          # connection target a consumer needs.
+          queue_url  = "$${$${resource_id}ServiceBusNamespace.properties.serviceBusEndpoint}"
+          queue_name = "$${$${resource_id}ServiceBusQueue.name}"
+        }
+      }
+      gcp {
+        code = <<-EOT
+          resource "google_pubsub_topic" "${resource_id}" {
+            name = "$name"
+            # Pub/Sub uses a topic/subscription model; this topic is the queue analog.
+            # Add google_pubsub_subscription resources in the consuming template for pull consumers.
+          }
+        EOT
+        outputs {
+          # Pub/Sub has no queue URL; the topic's full resource id
+          # (projects/…/topics/…) is the addressable analog.
+          queue_url  = "$${google_pubsub_topic.$${resource_id}.id}"
+          queue_name = "$${google_pubsub_topic.$${resource_id}.name}"
+        }
+      }
+    }
+  }
+}

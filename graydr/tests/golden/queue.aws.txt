@@ -1,0 +1,17 @@
+# graydr governance metadata
+# security_tier: medium
+# cost_tier: variable
+# data_classification: internal
+# disaster_recovery_tier: tier2
+# approval_required: false
+Resources:
+  MainQueueQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: test-queue
+
+Outputs:
+  QueueUrl: # template output: queue_url
+    Value: !Ref MainQueueQueue
+  QueueName: # template output: queue_name
+    Value: !GetAtt MainQueueQueue.QueueName

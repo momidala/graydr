@@ -1,0 +1,47 @@
+# graydr governance metadata
+# security_tier: medium
+# compliance_frameworks: SOC2,HIPAA
+# cost_tier: premium
+# data_classification: confidential
+# disaster_recovery_tier: tier1
+# approval_required: false
+# Cloud SQL private IP requires a private-service-access (PSA)
+# peering on the VPC: a reserved internal range plus a service
+# networking connection, which the instance must wait on.
+resource "google_compute_global_address" "MainDb" {
+  name          = "test-db-psa"
+  purpose       = "VPC_PEERING"
+  address_type  = "INTERNAL"
+  prefix_length = 16
+  network       = "projects/test-project/global/networks/test-network"
+}
+
+resource "google_service_networking_connection" "MainDb" {
+  network                 = "projects/test-project/global/networks/test-network"
+  service                 = "servicenetworking.googleapis.com"
+  reserved_peering_ranges = [google_compute_global_address.MainDb.name]
+}
+
+resource "google_sql_database_instance" "MainDb" {
+  name             = "test-db"
+  region           = "us-central1"
+  database_version = "POSTGRES_15"
+  settings {
+    tier = "db-f1-micro"
+    ip_configuration {
+      private_network = "projects/test-project/global/networks/test-network"
+      ipv4_enabled    = false
+    }
+  }
+  root_password = "test-password-not-real"
+  depends_on    = [google_service_networking_connection.MainDb]
+}
+resource "google_sql_user" "MainDb" {
+  instance = google_sql_database_instance.MainDb.name
+  name     = "dbadmin"
+  password = "test-password-not-real"
+}
+
+output "db_endpoint" {
+  value = "${google_sql_database_instance.MainDb.connection_name}"
+}

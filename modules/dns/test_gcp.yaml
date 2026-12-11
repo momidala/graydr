@@ -1,0 +1,4 @@
+provider: gcp
+region: ""
+dns:
+  name: example.com

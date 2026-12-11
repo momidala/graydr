@@ -1,0 +1,4 @@
+provider: gcp
+queue:
+  name: test-queue
+  region: us-central1

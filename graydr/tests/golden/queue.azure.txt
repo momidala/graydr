@@ -1,0 +1,22 @@
+// graydr governance metadata
+// security_tier: medium
+// cost_tier: variable
+// data_classification: internal
+// disaster_recovery_tier: tier2
+// approval_required: false
+resource MainQueueServiceBusNamespace 'Microsoft.ServiceBus/namespaces@2021-11-01' = {
+  name: 'test-queue-ns'
+  location: 'eastus'
+  sku: {
+    name: 'Standard'
+    tier: 'Standard'
+  }
+}
+
+resource MainQueueServiceBusQueue 'Microsoft.ServiceBus/namespaces/queues@2021-11-01' = {
+  parent: MainQueueServiceBusNamespace
+  name: 'test-queue'
+}
+
+output queue_url string = '${MainQueueServiceBusNamespace.properties.serviceBusEndpoint}'
+output queue_name string = '${MainQueueServiceBusQueue.name}'

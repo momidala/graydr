@@ -1,0 +1,18 @@
+// graydr governance metadata
+// security_tier: medium
+// cost_tier: standard
+// data_classification: internal
+// disaster_recovery_tier: tier2
+// approval_required: false
+resource MainRegistryContainerRegistry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
+  name: 'testregistry'
+  location: 'eastus'
+  sku: {
+    name: 'Basic'
+  }
+  properties: {
+    adminUserEnabled: false
+  }
+}
+
+output registry_url string = '${MainRegistryContainerRegistry.properties.loginServer}'

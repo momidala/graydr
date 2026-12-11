@@ -1,0 +1,36 @@
+# graydr governance metadata
+# security_tier: high
+# cost_tier: premium
+# data_classification: internal
+# disaster_recovery_tier: tier1
+# approval_required: false
+Resources:
+  MainClusterClusterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: test-cluster-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: eks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEKSClusterPolicy
+
+  MainClusterCluster:
+    Type: AWS::EKS::Cluster
+    Properties:
+      Name: test-cluster
+      RoleArn: !GetAtt MainClusterClusterRole.Arn
+      ResourcesVpcConfig:
+        # subnet_ids is a YAML flow sequence (EKS requires subnets in
+        # at least two availability zones).
+        SubnetIds: [subnet-0a1b2c3d, subnet-0a1b2c4e]
+
+Outputs:
+  ClusterEndpoint: # template output: cluster_endpoint
+    Value: !GetAtt MainClusterCluster.Endpoint
+  KubeconfigCommand: # template output: kubeconfig_command
+    Value: aws eks update-kubeconfig --region us-east-1 --name test-cluster

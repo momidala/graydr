@@ -1,0 +1,81 @@
+module "dns" {
+  metadata {
+    description            = "Cross-cloud managed DNS hosted zone provisioning Route 53 (AWS), Azure DNS (Azure), and Cloud DNS (GCP)."
+    version                = "1.0.0"
+    security_tier          = "low"
+    cost_tier              = "low"
+    data_classification    = "public"
+    disaster_recovery_tier = "tier2"
+    approval_required      = false
+  }
+
+  interface {
+    inputs {
+      name = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+    }
+    outputs {
+      zone_id     = {}
+      nameservers = {}
+    }
+  }
+
+  validation {
+    rule "name_required" {
+      condition     = "$name != \"\""
+      error_message = "name must not be empty"
+      severity      = "error"
+    }
+  }
+
+  generate {
+    case "provider" {
+      aws {
+        code = <<-EOT
+          Resources:
+            ${resource_id}HostedZone:
+              Type: AWS::Route53::HostedZone
+              Properties:
+                Name: $name
+        EOT
+        outputs {
+          zone_id     = "!Ref $${resource_id}HostedZone"
+          nameservers = "!Select [0, !GetAtt $${resource_id}HostedZone.NameServers]"
+        }
+        # nameservers exposes the first NS record; production templates should access the full NameServers list from the resource directly
+      }
+      azure {
+        code = <<-EOT
+          resource ${resource_id}DnsZone 'Microsoft.Network/dnsZones@2018-05-01' = {
+            name: '$name'
+            location: 'global'
+          }
+        EOT
+        outputs {
+          zone_id     = "$${$${resource_id}DnsZone.id}"
+          nameservers = "$${$${resource_id}DnsZone.properties.nameServers[0]}"
+        }
+      }
+      gcp {
+        code = <<-EOT
+          resource "google_dns_managed_zone" "${resource_id}" {
+            name     = "$name"
+            dns_name = "$name."
+            # dns_name requires a trailing dot per GCP Cloud DNS requirements
+          }
+        EOT
+        outputs {
+          # Escaped literal (`$$` → `$`) so the stored value is a plain Terraform
+          # interpolation rather than a re-serialized quoted expression. `${resource_id}`
+          # matches the emitted `resource "google_dns_managed_zone" "${resource_id}"` label
+          # (the emitting resource's dialect-safe identifier). See network.gmod.
+          zone_id     = "$${google_dns_managed_zone.$${resource_id}.id}"
+          nameservers = "$${google_dns_managed_zone.$${resource_id}.name_servers.0}"
+        }
+      }
+    }
+  }
+}

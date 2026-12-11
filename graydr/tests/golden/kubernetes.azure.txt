@@ -1,0 +1,27 @@
+// graydr governance metadata
+// security_tier: high
+// cost_tier: premium
+// data_classification: internal
+// disaster_recovery_tier: tier1
+// approval_required: false
+resource MainClusterAksCluster 'Microsoft.ContainerService/managedClusters@2024-02-01' = {
+  name: 'test-cluster'
+  location: 'eastus'
+  identity: {
+    type: 'SystemAssigned'
+  }
+  properties: {
+    dnsPrefix: 'test-cluster'
+    agentPoolProfiles: [
+      {
+        name: 'default'
+        count: 1
+        vmSize: 'Standard_D2_v2'
+        mode: 'System'
+      }
+    ]
+  }
+}
+
+output cluster_endpoint string = '${MainClusterAksCluster.properties.fqdn}'
+output kubeconfig_command string = 'az aks get-credentials --resource-group test-rg --name test-cluster'

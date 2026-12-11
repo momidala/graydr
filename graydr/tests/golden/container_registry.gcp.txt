@@ -1,0 +1,15 @@
+# graydr governance metadata
+# security_tier: medium
+# cost_tier: standard
+# data_classification: internal
+# disaster_recovery_tier: tier2
+# approval_required: false
+resource "google_artifact_registry_repository" "MainRegistry" {
+  location      = "us-central1"
+  repository_id = "test-registry"
+  format        = "DOCKER"
+}
+
+output "registry_url" {
+  value = "${google_artifact_registry_repository.MainRegistry.location}-docker.pkg.dev/${google_artifact_registry_repository.MainRegistry.repository_id}"
+}

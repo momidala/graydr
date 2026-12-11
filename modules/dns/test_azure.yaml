@@ -1,0 +1,4 @@
+provider: azure
+region: ""
+dns:
+  name: example.com

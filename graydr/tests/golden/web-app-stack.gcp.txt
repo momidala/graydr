@@ -1,0 +1,98 @@
+# graydr governance metadata
+# security_tier: medium
+# compliance_frameworks: SOC2
+# cost_tier: standard
+# data_classification: internal
+# disaster_recovery_tier: tier2
+# approval_required: false
+resource "google_storage_bucket" "Storage" {
+  name     = "web-app-assets"
+  location = "us-central1"
+}
+
+resource "google_compute_network" "Net" {
+  name                    = "web-app"
+  auto_create_subnetworks = false
+}
+
+# Single-subnet minimal implementation.
+# Production deployments should expand to multiple subnets across regions.
+resource "google_compute_subnetwork" "Net" {
+  name          = "web-app"
+  region        = "us-central1"
+  ip_cidr_range = "10.0.0.0/16"
+  network       = google_compute_network.Net.id
+}
+
+resource "google_compute_backend_service" "Lb" {
+  name                  = "web-app-lb"
+  load_balancing_scheme = "EXTERNAL"
+  protocol              = "HTTP"
+}
+
+resource "google_compute_url_map" "Lb" {
+  name            = "web-app-lb"
+  default_service = google_compute_backend_service.Lb.id
+}
+
+resource "google_compute_target_http_proxy" "Lb" {
+  name    = "web-app-lb"
+  url_map = google_compute_url_map.Lb.id
+}
+
+resource "google_compute_global_forwarding_rule" "Lb" {
+  name                  = "web-app-lb"
+  load_balancing_scheme = "EXTERNAL"
+  port_range            = "80"
+  target                = google_compute_target_http_proxy.Lb.id
+}
+
+# Cloud SQL private IP requires a private-service-access (PSA)
+# peering on the VPC: a reserved internal range plus a service
+# networking connection, which the instance must wait on.
+resource "google_compute_global_address" "Db" {
+  name          = "web-db-psa"
+  purpose       = "VPC_PEERING"
+  address_type  = "INTERNAL"
+  prefix_length = 16
+  network       = "${google_compute_network.Net.id}"
+}
+
+resource "google_service_networking_connection" "Db" {
+  network                 = "${google_compute_network.Net.id}"
+  service                 = "servicenetworking.googleapis.com"
+  reserved_peering_ranges = [google_compute_global_address.Db.name]
+}
+
+resource "google_sql_database_instance" "Db" {
+  name             = "web-db"
+  region           = "us-central1"
+  database_version = "POSTGRES_15"
+  settings {
+    tier = "db-f1-micro"
+    ip_configuration {
+      private_network = "${google_compute_network.Net.id}"
+      ipv4_enabled    = false
+    }
+  }
+  root_password = "changeme-not-real"
+  depends_on    = [google_service_networking_connection.Db]
+}
+resource "google_sql_user" "Db" {
+  instance = google_sql_database_instance.Db.name
+  name     = "dbadmin"
+  password = "changeme-not-real"
+}
+
+output "vpc_id" {
+  value = "${google_compute_network.Net.id}"
+}
+output "db_endpoint" {
+  value = "${google_sql_database_instance.Db.connection_name}"
+}
+output "bucket_url" {
+  value = "${google_storage_bucket.Storage.url}"
+}
+output "lb_dns_name" {
+  value = "${google_compute_global_forwarding_rule.Lb.ip_address}"
+}

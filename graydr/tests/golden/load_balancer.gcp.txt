@@ -1,0 +1,32 @@
+# graydr governance metadata
+# security_tier: high
+# cost_tier: standard
+# data_classification: public
+# disaster_recovery_tier: tier1
+# approval_required: false
+resource "google_compute_backend_service" "MainLb" {
+  name                  = "test-lb"
+  load_balancing_scheme = "EXTERNAL"
+  protocol              = "HTTP"
+}
+
+resource "google_compute_url_map" "MainLb" {
+  name            = "test-lb"
+  default_service = google_compute_backend_service.MainLb.id
+}
+
+resource "google_compute_target_http_proxy" "MainLb" {
+  name    = "test-lb"
+  url_map = google_compute_url_map.MainLb.id
+}
+
+resource "google_compute_global_forwarding_rule" "MainLb" {
+  name                  = "test-lb"
+  load_balancing_scheme = "EXTERNAL"
+  port_range            = "80"
+  target                = google_compute_target_http_proxy.MainLb.id
+}
+
+output "lb_dns_name" {
+  value = "${google_compute_global_forwarding_rule.MainLb.ip_address}"
+}

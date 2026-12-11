@@ -1,0 +1,4 @@
+provider: azure
+queue:
+  name: test-queue
+  region: eastus

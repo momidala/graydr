@@ -1,0 +1,20 @@
+# graydr governance metadata
+# security_tier: medium
+# cost_tier: standard
+# data_classification: internal
+# disaster_recovery_tier: tier2
+# approval_required: false
+Resources:
+  MainCacheReplicationGroup:
+    Type: AWS::ElastiCache::ReplicationGroup
+    Properties:
+      ReplicationGroupDescription: test-cache
+      Engine: redis
+      CacheNodeType: cache.t3.micro
+      NumCacheClusters: 1
+
+Outputs:
+  CacheEndpoint: # template output: cache_endpoint
+    Value: !GetAtt MainCacheReplicationGroup.PrimaryEndPoint.Address
+  CachePort: # template output: cache_port
+    Value: !GetAtt MainCacheReplicationGroup.PrimaryEndPoint.Port

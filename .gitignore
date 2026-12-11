@@ -1,0 +1,7 @@
+# Cargo build output. NOT anchored to the root: `graydr-registry` is excluded
+# from the root workspace and so builds into its OWN `graydr-registry/target/`.
+# With the old `/target/` rule that directory was untracked-but-not-ignored, and
+# a `git add -A` swept ~6k build artifacts into a commit (GitHub rejected the
+# push on a 158 MB test binary).
+target/
+.planning/

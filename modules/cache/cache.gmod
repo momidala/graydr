@@ -1,0 +1,102 @@
+module "cache" {
+  metadata {
+    description            = "Cross-cloud managed Redis cache for application session and data caching."
+    version                = "1.0.0"
+    security_tier          = "medium"
+    cost_tier              = "standard"
+    data_classification    = "internal"
+    disaster_recovery_tier = "tier2"
+    approval_required      = false
+  }
+
+  interface {
+    inputs {
+      name = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+      region = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+      node_type = {
+        type      = "string"
+        required  = false
+        sensitive = false
+        default   = ""
+      }
+    }
+    outputs {
+      endpoint = {}
+      port     = {}
+    }
+  }
+
+  validation {
+    rule "name_required" {
+      condition     = "$name != \"\""
+      error_message = "name must not be empty"
+      severity      = "error"
+    }
+  }
+
+  generate {
+    case "provider" {
+      aws {
+        code = <<-EOT
+          Resources:
+            ${resource_id}ReplicationGroup:
+              Type: AWS::ElastiCache::ReplicationGroup
+              Properties:
+                ReplicationGroupDescription: $name
+                Engine: redis
+                CacheNodeType: $node_type
+                NumCacheClusters: 1
+        EOT
+        outputs {
+          endpoint = "!GetAtt $${resource_id}ReplicationGroup.PrimaryEndPoint.Address"
+          port     = "!GetAtt $${resource_id}ReplicationGroup.PrimaryEndPoint.Port"
+        }
+      }
+      azure {
+        code = <<-EOT
+          resource ${resource_id}RedisCache 'Microsoft.Cache/redis@2023-04-01' = {
+            name: '$name'
+            location: '$region'
+            properties: {
+              sku: {
+                capacity: 1
+                family: 'C'
+                name: 'Standard'
+              }
+              enableNonSslPort: false
+            }
+          }
+        EOT
+        outputs {
+          endpoint = "$${$${resource_id}RedisCache.properties.hostName}"
+          port     = "6380"
+        }
+      }
+      gcp {
+        code = <<-EOT
+          resource "google_redis_instance" "${resource_id}" {
+            name           = "$name"
+            region         = "$region"
+            memory_size_gb = 1
+          }
+        EOT
+        outputs {
+          # Escaped literal (`$$` → `$`) so the stored value is a plain Terraform
+          # interpolation rather than a re-serialized quoted expression. `${resource_id}`
+          # matches the emitted `resource "google_redis_instance" "${resource_id}"` label
+          # (the emitting resource's dialect-safe identifier). See network.gmod.
+          endpoint = "$${google_redis_instance.$${resource_id}.host}"
+          port     = "6379"
+        }
+      }
+    }
+  }
+}

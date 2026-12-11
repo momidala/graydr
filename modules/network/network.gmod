@@ -1,0 +1,153 @@
+module "network" {
+  metadata {
+    description            = "Cross-cloud network layer providing VPC, subnet, and private endpoint infrastructure."
+    version                = "1.0.0"
+    security_tier          = "high"
+    cost_tier              = "standard"
+    data_classification    = "internal"
+    disaster_recovery_tier = "tier1"
+    approval_required      = false
+  }
+
+  interface {
+    inputs {
+      name       = { type = "string", required = true,  sensitive = false }
+      region     = { type = "string", required = true,  sensitive = false }
+      cidr_block = { type = "string", required = true,  sensitive = false }
+    }
+    outputs {
+      vpc_id            = {}
+      subnet_ids        = {}
+      private_endpoints = {}
+    }
+  }
+
+  validation {
+    rule "name_required" {
+      condition     = "$name != \"\""
+      error_message = "name must not be empty"
+      severity      = "error"
+    }
+  }
+
+  generate {
+    case "provider" {
+      aws {
+        code = <<-EOT
+          Resources:
+            ${resource_id}Vpc:
+              Type: AWS::EC2::VPC
+              Properties:
+                CidrBlock: $cidr_block
+                Tags:
+                  - Key: Name
+                    Value: $name
+
+            # Two subnets in distinct AZs: ALBs, EKS clusters, and RDS subnet
+            # groups all require at least two subnets in different availability
+            # zones. CIDRs are carved from the VPC range with !Cidr; AZs are
+            # selected from the deployment region with !GetAZs.
+            ${resource_id}SubnetA:
+              Type: AWS::EC2::Subnet
+              Properties:
+                VpcId: !Ref ${resource_id}Vpc
+                CidrBlock: !Select [0, !Cidr [$cidr_block, 2, 8]]
+                AvailabilityZone: !Select [0, !GetAZs '']
+                Tags:
+                  - Key: Name
+                    Value: $name-a
+
+            ${resource_id}SubnetB:
+              Type: AWS::EC2::Subnet
+              Properties:
+                VpcId: !Ref ${resource_id}Vpc
+                CidrBlock: !Select [1, !Cidr [$cidr_block, 2, 8]]
+                AvailabilityZone: !Select [1, !GetAZs '']
+                Tags:
+                  - Key: Name
+                    Value: $name-b
+        EOT
+        outputs {
+          vpc_id            = "!Ref $${resource_id}Vpc"
+          # A YAML flow sequence, so consumers embed it as a list value:
+          # `SubnetIds: $subnet_ids`.
+          subnet_ids        = "[!Ref $${resource_id}SubnetA, !Ref $${resource_id}SubnetB]"
+          # private endpoints are wired by the consuming template as separate resources
+          private_endpoints = ""
+        }
+      }
+
+      azure {
+        code = <<-EOT
+          resource ${resource_id}Vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+            name: '$name'
+            location: '$region'
+            properties: {
+              addressSpace: {
+                addressPrefixes: ['$cidr_block']
+              }
+            }
+
+            // Single-subnet minimal implementation.
+            // Production deployments should expand to multiple subnets.
+            resource subnet 'subnets' = {
+              name: '$name-subnet'
+              properties: {
+                addressPrefix: '$cidr_block'
+              }
+            }
+          }
+        EOT
+        outputs {
+          # Bicep expression outputs are exported interpolation-wrapped (`$$` escapes
+          # to a literal `$`, so the stored value is `${<Id>Vnet.id}`). Consumers embed
+          # outputs inside single-quoted Bicep strings (`'$vpc_id'`); a bare expression
+          # would land as the string LITERAL '<Id>Vnet.id', while the wrapped form lands
+          # as the live string interpolation '${<Id>Vnet.id}'. The `${resource_id}` token
+          # (replaced with the emitting resource's dialect-safe identifier form) keeps the
+          # mapping addressing the symbolic name the code block actually emitted, so the
+          # module can be instantiated more than once in one template.
+          vpc_id            = "$${$${resource_id}Vnet.id}"
+          subnet_ids        = "$${$${resource_id}Vnet::subnet.id}"
+          # private endpoints are wired by the consuming template as separate resources
+          private_endpoints = ""
+        }
+      }
+
+      gcp {
+        code = <<-EOT
+          resource "google_compute_network" "${resource_id}" {
+            name                    = "$name"
+            auto_create_subnetworks = false
+          }
+
+          # Single-subnet minimal implementation.
+          # Production deployments should expand to multiple subnets across regions.
+          resource "google_compute_subnetwork" "${resource_id}" {
+            name          = "$name"
+            region        = "$region"
+            ip_cidr_range = "$cidr_block"
+            network       = google_compute_network.${resource_id}.id
+          }
+        EOT
+        outputs {
+          # Output-mapping values are plain strings substituted verbatim where the
+          # consuming module writes `$vpc_id` (the consumer supplies the quotes). They must
+          # NOT be live HCL interpolations: a bare `"${...}"` is not an `Expression::String`,
+          # so the parser re-serializes it WITH surrounding quotes + leading decor, producing
+          # `private_network = " "${...}""`. We escape `$$` → literal `$` so the stored value
+          # is the literal Terraform interpolation, and use the `${resource_id}` token
+          # (replaced with the emitting resource's dialect-safe identifier form) so the label
+          # matches the actually-emitted `resource "google_compute_network" "${resource_id}"`
+          # block. Two resources of DIFFERENT types may legally share one label, so both the
+          # network and the subnetwork use it; instantiating the module twice still yields
+          # distinct labels because the token differs per instance.
+          vpc_id            = "$${google_compute_network.$${resource_id}.id}"
+          subnet_ids        = "$${google_compute_subnetwork.$${resource_id}.id}"
+          # private endpoints are wired by the consuming template as separate resources
+          private_endpoints = ""
+        }
+      }
+    }
+  }
+}

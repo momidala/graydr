@@ -1,0 +1,24 @@
+# graydr governance metadata
+# security_tier: high
+# cost_tier: premium
+# data_classification: internal
+# disaster_recovery_tier: tier1
+# approval_required: false
+resource "google_container_cluster" "MainCluster" {
+  name     = "test-cluster"
+  location = "us-central1"
+  network  = "test-network"
+
+  initial_node_count = 1
+
+  node_config {
+    machine_type = "e2-medium"
+  }
+}
+
+output "cluster_endpoint" {
+  value = "${google_container_cluster.MainCluster.endpoint}"
+}
+output "kubeconfig_command" {
+  value = "gcloud container clusters get-credentials test-cluster --region us-central1"
+}

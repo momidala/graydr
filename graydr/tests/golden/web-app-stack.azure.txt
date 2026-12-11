@@ -1,0 +1,170 @@
+// graydr governance metadata
+// security_tier: medium
+// compliance_frameworks: SOC2
+// cost_tier: standard
+// data_classification: internal
+// disaster_recovery_tier: tier2
+// approval_required: false
+resource StorageStorageAccount 'Microsoft.Storage/storageAccounts@2023-01-01' = {
+  name: 'web-app-assets'
+  location: 'eastus'
+  kind: 'StorageV2'
+  sku: {
+    name: 'Standard_LRS'
+  }
+}
+
+resource StorageBlobContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-01-01' = {
+  name: 'web-app-assets/default/web-app-assets'
+  dependsOn: [StorageStorageAccount]
+}
+
+resource NetVnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+  name: 'web-app'
+  location: 'eastus'
+  properties: {
+    addressSpace: {
+      addressPrefixes: ['10.0.0.0/16']
+    }
+  }
+
+  // Single-subnet minimal implementation.
+  // Production deployments should expand to multiple subnets.
+  resource subnet 'subnets' = {
+    name: 'web-app-subnet'
+    properties: {
+      addressPrefix: '10.0.0.0/16'
+    }
+  }
+}
+
+resource LbPublicIp 'Microsoft.Network/publicIPAddresses@2023-11-01' = {
+  name: 'web-app-lb-pip'
+  location: 'eastus'
+  sku: {
+    name: 'Standard'
+  }
+  properties: {
+    publicIPAllocationMethod: 'Static'
+    dnsSettings: {
+      domainNameLabel: 'web-app-lb'
+    }
+  }
+}
+
+resource LbAppGateway 'Microsoft.Network/applicationGateways@2023-11-01' = {
+  name: 'web-app-lb'
+  location: 'eastus'
+  properties: {
+    sku: {
+      name: 'Standard_v2'
+      tier: 'Standard_v2'
+      capacity: 1
+    }
+    gatewayIPConfigurations: [
+      {
+        name: 'main'
+        properties: {
+          subnet: {
+            // Application Gateway requires a dedicated subnet —
+            // wire from the network module's subnet_ids output.
+            id: '${NetVnet::subnet.id}'
+          }
+        }
+      }
+    ]
+    frontendIPConfigurations: [
+      {
+        name: 'main'
+        properties: {
+          publicIPAddress: {
+            id: LbPublicIp.id
+          }
+        }
+      }
+    ]
+    frontendPorts: [
+      {
+        name: 'http'
+        properties: {
+          port: 80
+        }
+      }
+    ]
+    backendAddressPools: [
+      {
+        name: 'web-app-lb-bap'
+      }
+    ]
+    backendHttpSettingsCollection: [
+      {
+        name: 'web-app-lb-bhs'
+        properties: {
+          port: 80
+          protocol: 'Http'
+          cookieBasedAffinity: 'Disabled'
+          requestTimeout: 60
+        }
+      }
+    ]
+    httpListeners: [
+      {
+        name: 'web-app-lb-listener'
+        properties: {
+          frontendIPConfiguration: {
+            id: resourceId('Microsoft.Network/applicationGateways/frontendIPConfigurations', 'web-app-lb', 'main')
+          }
+          frontendPort: {
+            id: resourceId('Microsoft.Network/applicationGateways/frontendPorts', 'web-app-lb', 'http')
+          }
+          protocol: 'Http'
+        }
+      }
+    ]
+    requestRoutingRules: [
+      {
+        name: 'web-app-lb-rule'
+        properties: {
+          ruleType: 'Basic'
+          priority: 10
+          httpListener: {
+            id: resourceId('Microsoft.Network/applicationGateways/httpListeners', 'web-app-lb', 'web-app-lb-listener')
+          }
+          backendAddressPool: {
+            id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', 'web-app-lb', 'web-app-lb-bap')
+          }
+          backendHttpSettings: {
+            id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', 'web-app-lb', 'web-app-lb-bhs')
+          }
+        }
+      }
+    ]
+  }
+}
+
+resource DbServer 'Microsoft.DBforPostgreSQL/flexibleServers@2023-06-01-preview' = {
+  name: 'web-db'
+  location: 'eastus'
+  sku: {
+    name: 'GP_Standard_D2s_v3'
+    tier: 'GeneralPurpose'
+  }
+  properties: {
+    administratorLogin: 'dbadmin'
+    administratorLoginPassword: 'changeme-not-real'
+    storage: {
+      storageSizeGB: 32
+    }
+    version: '15'
+    // Public-access mode: VNet injection requires a subnet delegated
+    // to Microsoft.DBforPostgreSQL/flexibleServers plus a linked
+    // private DNS zone — both deployment-specific. Add a `network:`
+    // block with delegatedSubnetResourceId + privateDnsZoneArmResourceId
+    // to switch to private access.
+  }
+}
+
+output vpc_id string = '${NetVnet.id}'
+output db_endpoint string = '${DbServer.properties.fullyQualifiedDomainName}'
+output bucket_url string = '${StorageStorageAccount.properties.primaryEndpoints.blob}'
+output lb_dns_name string = '${LbPublicIp.properties.dnsSettings.fqdn}'

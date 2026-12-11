@@ -1,0 +1,15 @@
+# graydr governance metadata
+# security_tier: medium
+# cost_tier: standard
+# data_classification: internal
+# disaster_recovery_tier: tier2
+# approval_required: false
+Resources:
+  MainRegistryRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: test-registry
+
+Outputs:
+  RegistryUrl: # template output: registry_url
+    Value: !GetAtt MainRegistryRepository.RepositoryUri

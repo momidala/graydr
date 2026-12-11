@@ -1,0 +1,4 @@
+provider: azure
+secret_manager:
+  name: test-secret
+  region: eastus

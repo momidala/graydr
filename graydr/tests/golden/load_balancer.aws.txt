@@ -1,0 +1,21 @@
+# graydr governance metadata
+# security_tier: high
+# cost_tier: standard
+# data_classification: public
+# disaster_recovery_tier: tier1
+# approval_required: false
+Resources:
+  MainLbLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: test-lb
+      Type: application
+      Scheme: internet-facing
+      # subnet_ids is a YAML flow sequence (ALBs require two subnets
+      # in distinct AZs). Internet-facing traffic additionally needs
+      # an internet gateway + route table on the VPC.
+      Subnets: [subnet-0a1b2c3d, subnet-0a1b2c4e]
+
+Outputs:
+  LbDnsName: # template output: lb_dns_name
+    Value: !GetAtt MainLbLoadBalancer.DNSName

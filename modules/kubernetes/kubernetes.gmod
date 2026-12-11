@@ -1,0 +1,146 @@
+module "kubernetes" {
+  metadata {
+    description            = "Cross-cloud managed Kubernetes cluster provisioning EKS (AWS), AKS (Azure), and GKE (GCP)."
+    version                = "1.0.0"
+    security_tier          = "high"
+    cost_tier              = "premium"
+    data_classification    = "internal"
+    disaster_recovery_tier = "tier1"
+    approval_required      = false
+  }
+
+  interface {
+    inputs {
+      name = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+      region = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+      vpc_id = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+      subnet_ids = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+      instance_class = {
+        type      = "string"
+        required  = false
+        sensitive = false
+        default   = ""
+      }
+      resource_group_name = {
+        type      = "string"
+        required  = false
+        sensitive = false
+        default   = ""
+      }
+    }
+    outputs {
+      cluster_endpoint   = {}
+      kubeconfig_command = {}
+    }
+  }
+
+  validation {
+    rule "name_required" {
+      condition     = "$name != \"\""
+      error_message = "name must not be empty"
+      severity      = "error"
+    }
+  }
+
+  generate {
+    case "provider" {
+      aws {
+        code = <<-EOT
+          Resources:
+            ${resource_id}ClusterRole:
+              Type: AWS::IAM::Role
+              Properties:
+                RoleName: $name-role
+                AssumeRolePolicyDocument:
+                  Version: '2012-10-17'
+                  Statement:
+                    - Effect: Allow
+                      Principal:
+                        Service: eks.amazonaws.com
+                      Action: sts:AssumeRole
+                ManagedPolicyArns:
+                  - arn:aws:iam::aws:policy/AmazonEKSClusterPolicy
+
+            ${resource_id}Cluster:
+              Type: AWS::EKS::Cluster
+              Properties:
+                Name: $name
+                RoleArn: !GetAtt ${resource_id}ClusterRole.Arn
+                ResourcesVpcConfig:
+                  # subnet_ids is a YAML flow sequence (EKS requires subnets in
+                  # at least two availability zones).
+                  SubnetIds: $subnet_ids
+        EOT
+        outputs {
+          cluster_endpoint   = "!GetAtt $${resource_id}Cluster.Endpoint"
+          kubeconfig_command = "aws eks update-kubeconfig --region $region --name $name"
+        }
+      }
+      azure {
+        code = <<-EOT
+          resource ${resource_id}AksCluster 'Microsoft.ContainerService/managedClusters@2024-02-01' = {
+            name: '$name'
+            location: '$region'
+            identity: {
+              type: 'SystemAssigned'
+            }
+            properties: {
+              dnsPrefix: '$name'
+              agentPoolProfiles: [
+                {
+                  name: 'default'
+                  count: 1
+                  vmSize: '$instance_class'
+                  mode: 'System'
+                }
+              ]
+            }
+          }
+        EOT
+        outputs {
+          cluster_endpoint   = "$${$${resource_id}AksCluster.properties.fqdn}"
+          kubeconfig_command = "az aks get-credentials --resource-group $resource_group_name --name $name"
+        }
+      }
+      gcp {
+        code = <<-EOT
+          resource "google_container_cluster" "${resource_id}" {
+            name     = "$name"
+            location = "$region"
+            network  = "$vpc_id"
+
+            initial_node_count = 1
+
+            node_config {
+              machine_type = "$instance_class"
+            }
+          }
+        EOT
+        outputs {
+          # Escaped literal (`$$` → `$`) so the stored value is a plain Terraform
+          # interpolation rather than a re-serialized quoted expression. `${resource_id}`
+          # matches the emitted `resource "google_container_cluster" "${resource_id}"` label
+          # (the emitting resource's dialect-safe identifier). See network.gmod.
+          cluster_endpoint   = "$${google_container_cluster.$${resource_id}.endpoint}"
+          kubeconfig_command = "gcloud container clusters get-credentials $name --region $region"
+        }
+      }
+    }
+  }
+}

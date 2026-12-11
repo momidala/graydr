@@ -1,0 +1,4 @@
+provider: gcp
+secret_manager:
+  name: test-secret
+  region: us-central1

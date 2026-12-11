@@ -1,0 +1,4 @@
+provider: aws
+secret_manager:
+  name: test-secret
+  region: us-east-1

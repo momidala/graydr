@@ -1,0 +1,13 @@
+// graydr governance metadata
+// security_tier: low
+// cost_tier: low
+// data_classification: public
+// disaster_recovery_tier: tier2
+// approval_required: false
+resource MainDnsDnsZone 'Microsoft.Network/dnsZones@2018-05-01' = {
+  name: 'example.com'
+  location: 'global'
+}
+
+output dns_zone_id string = '${MainDnsDnsZone.id}'
+output dns_nameserver string = '${MainDnsDnsZone.properties.nameServers[0]}'

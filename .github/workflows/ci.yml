@@ -1,0 +1,314 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  # Manual trigger. Without this there is no way to exercise CI on demand —
+  # which mattered when diagnosing why these workflows had never run at all.
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  # ============================================================================
+  # FORMATTING CHECK
+  # ============================================================================
+  format:
+    name: Format Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+  # ============================================================================
+  # CLIPPY LINTING
+  # ============================================================================
+  clippy:
+    name: Clippy Lints
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      # graydr-registry is excluded from the root workspace (it is an EE
+      # component, stripped from the public mirror), so the commands above do
+      # not reach it. Linted explicitly rather than left unchecked.
+      # Skipped where the directory is absent, i.e. in the public mirror —
+      # otherwise every public CI run would fail on a path that was stripped.
+      - name: Run clippy (graydr-registry)
+        if: hashFiles('graydr-registry/Cargo.toml') != ''
+        run: cargo clippy --manifest-path graydr-registry/Cargo.toml --all-targets -- -D warnings
+
+  # ============================================================================
+  # GRAYDR-SPECIFIC VALIDATION
+  # ============================================================================
+  graydr-validation:
+    name: graydr fmt/lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build graydr
+        run: cargo build --release
+
+      - name: Run graydr fmt check on reference modules
+        run: ./target/release/graydr fmt --check modules/*/*.gmod
+
+      - name: Run graydr fmt check on example templates
+        run: ./target/release/graydr fmt --check examples/*.gtpl
+
+      - name: Run graydr lint on reference modules
+        run: ./target/release/graydr lint --strict modules/*/*.gmod
+
+  # ============================================================================
+  # OUTPUT VALIDITY GATE
+  #
+  # Compiles the example stack for all three supported providers through the
+  # real `graydr compile` binary (not just the library's integration tests)
+  # and asserts the emitted IaC uses the correct comment syntax for its
+  # target dialect (Bicep for azure uses `//`, never `#`), and that no
+  # unresolved graydr refs or bare `$identifier` placeholders leak into the
+  # output. If `bicep`/`terraform` CLIs happen to be available, also runs
+  # them against the output as a bonus real-validator check.
+  # ============================================================================
+  output-validity-gate:
+    name: Output Validity Gate (aws/azure/gcp)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build graydr
+        run: cargo build --release
+
+      - name: Compile example stack for aws/azure/gcp
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/graydr-output-gate
+          for provider in aws azure gcp; do
+            ./target/release/graydr compile \
+              --template examples/web-app-stack.gtpl \
+              --include-path modules/network \
+              --include-path modules/relational_db \
+              --include-path modules/object_storage \
+              --include-path modules/load_balancer \
+              --properties "examples/${provider}.yaml" \
+              --output "/tmp/graydr-output-gate/out-${provider}.txt"
+          done
+
+      - name: Assert output is non-empty for every provider
+        run: |
+          set -euo pipefail
+          for provider in aws azure gcp; do
+            f="/tmp/graydr-output-gate/out-${provider}.txt"
+            if [ ! -s "$f" ]; then
+              echo "ERROR: compiled output for '${provider}' is empty ($f)" >&2
+              exit 1
+            fi
+          done
+
+      - name: Assert no unresolved graydr refs remain
+        run: |
+          set -euo pipefail
+          for provider in aws azure gcp; do
+            f="/tmp/graydr-output-gate/out-${provider}.txt"
+            # Unresolved cross-resource refs, e.g. ${net.vpc_id} — resource names
+            # from examples/web-app-stack.gtpl (net/db/storage/lb).
+            if grep -nE '\$\{(net|db|storage|lb)\.' "$f"; then
+              echo "ERROR: unresolved graydr cross-resource ref found in ${provider} output" >&2
+              exit 1
+            fi
+            # Bare $identifier tokens (unsubstituted module input placeholders).
+            # Excludes ${...} interpolations, which are legitimate in Terraform (gcp).
+            if grep -nE '\$[A-Za-z_][A-Za-z0-9_]*' "$f" | grep -vE '\$\{'; then
+              echo "ERROR: leftover bare \$identifier token found in ${provider} output" >&2
+              exit 1
+            fi
+          done
+
+      - name: Assert Bicep (azure) output uses '//' comments, never '#'
+        run: |
+          set -euo pipefail
+          f="/tmp/graydr-output-gate/out-azure.txt"
+          if grep -nE '^[[:space:]]*#' "$f"; then
+            echo "ERROR: azure (Bicep) output contains '#'-style comment lines — Bicep requires '//'" >&2
+            exit 1
+          fi
+
+      # ── HARD external-validator gates ────────────────────────────────────
+      # Every compiled output — the example stack AND all 10 reference modules
+      # standalone, per provider — must pass the real provider validator:
+      # cfn-lint (aws), bicep build (azure), terraform validate (gcp). The
+      # reference modules are validator-complete as of the 1.0 release pass;
+      # any regression here means a reference would fail for a real user.
+      - name: Install external validators
+        run: |
+          set -euo pipefail
+          sudo curl -sSLo /usr/local/bin/bicep https://github.com/Azure/bicep/releases/latest/download/bicep-linux-x64
+          sudo chmod +x /usr/local/bin/bicep
+          command -v terraform >/dev/null 2>&1 || {
+            curl -sSLo /tmp/tf.zip https://releases.hashicorp.com/terraform/1.9.8/terraform_1.9.8_linux_amd64.zip
+            sudo unzip -oq /tmp/tf.zip -d /usr/local/bin && sudo chmod +x /usr/local/bin/terraform
+          }
+          pipx install cfn-lint || pip install --user cfn-lint
+          bicep --version && terraform version && cfn-lint --version
+
+      - name: Compile all reference modules standalone (aws/azure/gcp)
+        run: |
+          set -euo pipefail
+          for module in cache container_registry dns kubernetes load_balancer network object_storage queue relational_db secret_manager; do
+            for provider in aws azure gcp; do
+              ./target/release/graydr compile \
+                --template "modules/${module}/test_compile.gtpl" \
+                --include-path "modules/${module}" \
+                --properties "modules/${module}/test_${provider}.yaml" \
+                --output "/tmp/graydr-output-gate/${module}-${provider}.txt"
+            done
+          done
+
+      # Every fixture above instantiates each module exactly ONCE, which is
+      # precisely why hardcoded logical IDs went unnoticed: a second instance
+      # emitted the same identifier, and a YAML parser keeps only the last, so
+      # half the resources vanished between compile and deploy at exit 0. These
+      # outputs go through the SAME validators below, so the two-instance case
+      # is held to real deploy-validity, not just to graydr's own checks.
+      - name: Compile every reference module TWICE in one template (aws/azure/gcp)
+        run: |
+          set -euo pipefail
+          for module in cache container_registry dns kubernetes load_balancer network object_storage queue relational_db secret_manager; do
+            for provider in aws azure gcp; do
+              ./target/release/graydr compile \
+                --template "modules/${module}/test_compile_twice.gtpl" \
+                --include-path "modules/${module}" \
+                --properties "modules/${module}/test_${provider}.yaml" \
+                --output "/tmp/graydr-output-gate/${module}-twice-${provider}.txt"
+            done
+          done
+
+      - name: Validate aws outputs with cfn-lint (hard gate)
+        run: |
+          set -euo pipefail
+          # --ignore-checks W: warnings (e.g. the example's placeholder
+          # password) are advisory; the gate is deploy-validity ERRORS.
+          for f in /tmp/graydr-output-gate/*-aws.txt; do
+            echo "cfn-lint: $f"
+            cfn-lint --ignore-checks W -- "$f"
+          done
+
+      - name: Validate azure outputs with bicep build (hard gate)
+        run: |
+          set -euo pipefail
+          for f in /tmp/graydr-output-gate/*-azure.txt; do
+            echo "bicep build: $f"
+            cp "$f" /tmp/graydr-output-gate/check.bicep
+            bicep build /tmp/graydr-output-gate/check.bicep --stdout > /dev/null
+          done
+
+      - name: Validate gcp outputs with terraform validate (hard gate)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/graydr-output-gate/tf-check
+          cd /tmp/graydr-output-gate/tf-check
+          first=1
+          for f in /tmp/graydr-output-gate/*-gcp.txt; do
+            echo "terraform validate: $f"
+            cp "$f" main.tf
+            if [ "$first" = 1 ]; then terraform init -backend=false -input=false > /dev/null; first=0; fi
+            terraform validate
+          done
+
+  # ============================================================================
+  # TESTS (Cross-platform)
+  # ============================================================================
+  test:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.os }}
+
+      - name: Run unit tests
+        run: cargo test --lib --all-features
+
+      - name: Run registry tests (excluded from the root workspace)
+        if: hashFiles('graydr-registry/Cargo.toml') != ''
+        run: cargo test --manifest-path graydr-registry/Cargo.toml
+
+      - name: Run integration tests
+        run: cargo test --test '*' --all-features
+
+      - name: Run doc tests
+        run: cargo test --doc --all-features
+
+  # ============================================================================
+  # BUILD CHECK (Cross-platform)
+  # ============================================================================
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.os }}
+
+      - name: Build release
+        run: cargo build --release --all-features

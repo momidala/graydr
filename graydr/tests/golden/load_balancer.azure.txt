@@ -1,0 +1,111 @@
+// graydr governance metadata
+// security_tier: high
+// cost_tier: standard
+// data_classification: public
+// disaster_recovery_tier: tier1
+// approval_required: false
+resource MainLbPublicIp 'Microsoft.Network/publicIPAddresses@2023-11-01' = {
+  name: 'test-lb-pip'
+  location: 'eastus'
+  sku: {
+    name: 'Standard'
+  }
+  properties: {
+    publicIPAllocationMethod: 'Static'
+    dnsSettings: {
+      domainNameLabel: 'test-lb'
+    }
+  }
+}
+
+resource MainLbAppGateway 'Microsoft.Network/applicationGateways@2023-11-01' = {
+  name: 'test-lb'
+  location: 'eastus'
+  properties: {
+    sku: {
+      name: 'Standard_v2'
+      tier: 'Standard_v2'
+      capacity: 1
+    }
+    gatewayIPConfigurations: [
+      {
+        name: 'main'
+        properties: {
+          subnet: {
+            // Application Gateway requires a dedicated subnet —
+            // wire from the network module's subnet_ids output.
+            id: '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test-rg/providers/Microsoft.Network/virtualNetworks/test-vnet/subnets/appgw-subnet'
+          }
+        }
+      }
+    ]
+    frontendIPConfigurations: [
+      {
+        name: 'main'
+        properties: {
+          publicIPAddress: {
+            id: MainLbPublicIp.id
+          }
+        }
+      }
+    ]
+    frontendPorts: [
+      {
+        name: 'http'
+        properties: {
+          port: 80
+        }
+      }
+    ]
+    backendAddressPools: [
+      {
+        name: 'test-lb-bap'
+      }
+    ]
+    backendHttpSettingsCollection: [
+      {
+        name: 'test-lb-bhs'
+        properties: {
+          port: 80
+          protocol: 'Http'
+          cookieBasedAffinity: 'Disabled'
+          requestTimeout: 60
+        }
+      }
+    ]
+    httpListeners: [
+      {
+        name: 'test-lb-listener'
+        properties: {
+          frontendIPConfiguration: {
+            id: resourceId('Microsoft.Network/applicationGateways/frontendIPConfigurations', 'test-lb', 'main')
+          }
+          frontendPort: {
+            id: resourceId('Microsoft.Network/applicationGateways/frontendPorts', 'test-lb', 'http')
+          }
+          protocol: 'Http'
+        }
+      }
+    ]
+    requestRoutingRules: [
+      {
+        name: 'test-lb-rule'
+        properties: {
+          ruleType: 'Basic'
+          priority: 10
+          httpListener: {
+            id: resourceId('Microsoft.Network/applicationGateways/httpListeners', 'test-lb', 'test-lb-listener')
+          }
+          backendAddressPool: {
+            id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', 'test-lb', 'test-lb-bap')
+          }
+          backendHttpSettings: {
+            id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', 'test-lb', 'test-lb-bhs')
+          }
+        }
+      }
+    ]
+  }
+}
+
+output lb_dns_name string = '${MainLbPublicIp.properties.dnsSettings.fqdn}'

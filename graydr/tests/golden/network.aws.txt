@@ -1,0 +1,42 @@
+# graydr governance metadata
+# security_tier: high
+# cost_tier: standard
+# data_classification: internal
+# disaster_recovery_tier: tier1
+# approval_required: false
+Resources:
+  MainNetworkVpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      Tags:
+        - Key: Name
+          Value: test-network
+
+  # Two subnets in distinct AZs: ALBs, EKS clusters, and RDS subnet
+  # groups all require at least two subnets in different availability
+  # zones. CIDRs are carved from the VPC range with !Cidr; AZs are
+  # selected from the deployment region with !GetAZs.
+  MainNetworkSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref MainNetworkVpc
+      CidrBlock: !Select [0, !Cidr [10.0.0.0/16, 2, 8]]
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: test-network-a
+
+  MainNetworkSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref MainNetworkVpc
+      CidrBlock: !Select [1, !Cidr [10.0.0.0/16, 2, 8]]
+      AvailabilityZone: !Select [1, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: test-network-b
+
+Outputs:
+  VpcId: # template output: vpc_id
+    Value: !Ref MainNetworkVpc

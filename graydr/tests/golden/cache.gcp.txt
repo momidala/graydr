@@ -1,0 +1,18 @@
+# graydr governance metadata
+# security_tier: medium
+# cost_tier: standard
+# data_classification: internal
+# disaster_recovery_tier: tier2
+# approval_required: false
+resource "google_redis_instance" "MainCache" {
+  name           = "test-cache"
+  region         = "us-central1"
+  memory_size_gb = 1
+}
+
+output "cache_endpoint" {
+  value = "${google_redis_instance.MainCache.host}"
+}
+output "cache_port" {
+  value = "6379"
+}

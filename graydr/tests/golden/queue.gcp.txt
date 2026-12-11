@@ -1,0 +1,18 @@
+# graydr governance metadata
+# security_tier: medium
+# cost_tier: variable
+# data_classification: internal
+# disaster_recovery_tier: tier2
+# approval_required: false
+resource "google_pubsub_topic" "MainQueue" {
+  name = "test-queue"
+  # Pub/Sub uses a topic/subscription model; this topic is the queue analog.
+  # Add google_pubsub_subscription resources in the consuming template for pull consumers.
+}
+
+output "queue_url" {
+  value = "${google_pubsub_topic.MainQueue.id}"
+}
+output "queue_name" {
+  value = "${google_pubsub_topic.MainQueue.name}"
+}

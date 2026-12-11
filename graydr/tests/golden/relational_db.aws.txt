@@ -1,0 +1,27 @@
+# graydr governance metadata
+# security_tier: medium
+# compliance_frameworks: SOC2,HIPAA
+# cost_tier: premium
+# data_classification: confidential
+# disaster_recovery_tier: tier1
+# approval_required: false
+Resources:
+  MainDbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: test-db subnet group
+      # subnet_ids is a YAML flow sequence (RDS subnet groups require
+      # subnets in at least two availability zones).
+      SubnetIds: [subnet-0a1b2c3d, subnet-0a1b2c4e]
+
+  MainDbCluster:
+    Type: AWS::RDS::DBCluster
+    Properties:
+      Engine: aurora-postgresql
+      MasterUsername: dbadmin
+      MasterUserPassword: test-password-not-real
+      DBSubnetGroupName: !Ref MainDbSubnetGroup
+
+Outputs:
+  DbEndpoint: # template output: db_endpoint
+    Value: !GetAtt MainDbCluster.Endpoint.Address

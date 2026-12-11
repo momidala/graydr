@@ -1,0 +1,4 @@
+provider: azure
+reg:
+  name: testregistry
+  region: eastus

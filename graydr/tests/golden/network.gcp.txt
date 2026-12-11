@@ -1,0 +1,23 @@
+# graydr governance metadata
+# security_tier: high
+# cost_tier: standard
+# data_classification: internal
+# disaster_recovery_tier: tier1
+# approval_required: false
+resource "google_compute_network" "MainNetwork" {
+  name                    = "test-network"
+  auto_create_subnetworks = false
+}
+
+# Single-subnet minimal implementation.
+# Production deployments should expand to multiple subnets across regions.
+resource "google_compute_subnetwork" "MainNetwork" {
+  name          = "test-network"
+  region        = "us-central1"
+  ip_cidr_range = "10.0.0.0/16"
+  network       = google_compute_network.MainNetwork.id
+}
+
+output "vpc_id" {
+  value = "${google_compute_network.MainNetwork.id}"
+}

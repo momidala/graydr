@@ -1,0 +1,17 @@
+# graydr governance metadata
+# security_tier: low
+# cost_tier: low
+# data_classification: public
+# disaster_recovery_tier: tier2
+# approval_required: false
+Resources:
+  MainDnsHostedZone:
+    Type: AWS::Route53::HostedZone
+    Properties:
+      Name: example.com
+
+Outputs:
+  DnsZoneId: # template output: dns_zone_id
+    Value: !Ref MainDnsHostedZone
+  DnsNameserver: # template output: dns_nameserver
+    Value: !Select [0, !GetAtt MainDnsHostedZone.NameServers]

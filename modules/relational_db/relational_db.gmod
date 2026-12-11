@@ -1,0 +1,170 @@
+module "relational_db" {
+  metadata {
+    description            = "Cross-cloud managed relational database provisioning Aurora PostgreSQL, Azure DB for PostgreSQL, and Cloud SQL."
+    version                = "1.0.0"
+    security_tier          = "medium"
+    compliance_frameworks  = "SOC2,HIPAA"
+    cost_tier              = "premium"
+    data_classification    = "confidential"
+    disaster_recovery_tier = "tier1"
+    approval_required      = false
+  }
+
+  interface {
+    inputs {
+      name = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+      region = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+      db_username = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+      db_password = {
+        type      = "string"
+        required  = true
+        sensitive = true
+      }
+      instance_class = {
+        type      = "string"
+        required  = false
+        sensitive = false
+        default   = ""
+      }
+      vpc_id = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+      subnet_ids = {
+        type      = "string"
+        required  = true
+        sensitive = false
+      }
+    }
+    outputs {
+      endpoint = {}
+      port     = {}
+    }
+  }
+
+  validation {
+    rule "db_password_required" {
+      condition     = "$db_password != \"\""
+      error_message = "db_password must not be empty"
+      severity      = "error"
+    }
+  }
+
+  generate {
+    case "provider" {
+      aws {
+        code = <<-EOT
+          Resources:
+            ${resource_id}SubnetGroup:
+              Type: AWS::RDS::DBSubnetGroup
+              Properties:
+                DBSubnetGroupDescription: $name subnet group
+                # subnet_ids is a YAML flow sequence (RDS subnet groups require
+                # subnets in at least two availability zones).
+                SubnetIds: $subnet_ids
+
+            ${resource_id}Cluster:
+              Type: AWS::RDS::DBCluster
+              Properties:
+                Engine: aurora-postgresql
+                MasterUsername: $db_username
+                MasterUserPassword: $db_password
+                DBSubnetGroupName: !Ref ${resource_id}SubnetGroup
+        EOT
+        outputs {
+          endpoint = "!GetAtt $${resource_id}Cluster.Endpoint.Address"
+          port     = "!GetAtt $${resource_id}Cluster.Endpoint.Port"
+        }
+      }
+      azure {
+        code = <<-EOT
+          resource ${resource_id}Server 'Microsoft.DBforPostgreSQL/flexibleServers@2023-06-01-preview' = {
+            name: '$name'
+            location: '$region'
+            sku: {
+              name: '$instance_class'
+              tier: 'GeneralPurpose'
+            }
+            properties: {
+              administratorLogin: '$db_username'
+              administratorLoginPassword: '$db_password'
+              storage: {
+                storageSizeGB: 32
+              }
+              version: '15'
+              // Public-access mode: VNet injection requires a subnet delegated
+              // to Microsoft.DBforPostgreSQL/flexibleServers plus a linked
+              // private DNS zone — both deployment-specific. Add a `network:`
+              // block with delegatedSubnetResourceId + privateDnsZoneArmResourceId
+              // to switch to private access.
+            }
+          }
+        EOT
+        outputs {
+          endpoint = "$${$${resource_id}Server.properties.fullyQualifiedDomainName}"
+          port     = "5432"
+        }
+      }
+      gcp {
+        code = <<-EOT
+          # Cloud SQL private IP requires a private-service-access (PSA)
+          # peering on the VPC: a reserved internal range plus a service
+          # networking connection, which the instance must wait on.
+          resource "google_compute_global_address" "${resource_id}" {
+            name          = "$name-psa"
+            purpose       = "VPC_PEERING"
+            address_type  = "INTERNAL"
+            prefix_length = 16
+            network       = "$vpc_id"
+          }
+
+          resource "google_service_networking_connection" "${resource_id}" {
+            network                 = "$vpc_id"
+            service                 = "servicenetworking.googleapis.com"
+            reserved_peering_ranges = [google_compute_global_address.${resource_id}.name]
+          }
+
+          resource "google_sql_database_instance" "${resource_id}" {
+            name             = "$name"
+            region           = "$region"
+            database_version = "POSTGRES_15"
+            settings {
+              tier = "$instance_class"
+              ip_configuration {
+                private_network = "$vpc_id"
+                ipv4_enabled    = false
+              }
+            }
+            root_password = "$db_password"
+            depends_on    = [google_service_networking_connection.${resource_id}]
+          }
+          resource "google_sql_user" "${resource_id}" {
+            instance = google_sql_database_instance.${resource_id}.name
+            name     = "$db_username"
+            password = "$db_password"
+          }
+        EOT
+        outputs {
+          # Escaped literal (`$$` → `$`) so the stored value is a plain Terraform
+          # interpolation, with `${resource_id}` matching the emitted
+          # `resource "google_sql_database_instance" "${resource_id}"` label. See network.gmod.
+          endpoint = "$${google_sql_database_instance.$${resource_id}.connection_name}"
+          port     = "5432"
+        }
+      }
+    }
+  }
+}

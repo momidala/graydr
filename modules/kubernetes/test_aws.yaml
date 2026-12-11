@@ -1,0 +1,8 @@
+provider: aws
+k8s:
+  name: test-cluster
+  region: us-east-1
+  vpc_id: vpc-12345678
+  subnet_ids: "[subnet-0a1b2c3d, subnet-0a1b2c4e]"
+  instance_class: t3.medium
+  resource_group_name: ""

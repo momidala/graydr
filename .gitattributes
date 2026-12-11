@@ -1,0 +1,13 @@
+# graydr source and fixtures are compared BYTE-FOR-BYTE by the golden suite and
+# the formatter's idempotence tests, so they must check out with LF endings on
+# every platform. Without this, a Windows checkout converts them to CRLF and
+# `format_source` — which emits LF — appears to change an already-formatted
+# file. That is what failed `fmt::tests::test_already_formatted_no_change` the
+# first time CI ever ran on windows-latest.
+*.gmod   text eol=lf
+*.gtpl   text eol=lf
+*.gfrag  text eol=lf
+*.rs     text eol=lf
+
+# Committed golden outputs: byte-identical comparison, LF only.
+graydr/tests/golden/*.txt text eol=lf

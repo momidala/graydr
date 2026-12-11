@@ -1,0 +1,13 @@
+[workspace]
+# `graydr-registry` is deliberately NOT a member. The module registry is an EE
+# component and is stripped from the public mirror by scripts/export-public.sh;
+# if it were a workspace member, the public repo's root manifest would name a
+# directory that is not there and nothing would build. Excluding it here makes
+# the CE/EE boundary structural rather than something the export script has to
+# patch after the fact.
+#
+# It still builds and tests in this repo — CI runs it via
+# `cargo test --manifest-path graydr-registry/Cargo.toml`.
+members = ["graydr"]
+exclude = ["graydr-registry"]
+resolver = "2"

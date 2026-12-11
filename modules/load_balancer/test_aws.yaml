@@ -1,0 +1,5 @@
+provider: aws
+lb:
+  name: test-lb
+  region: us-east-1
+  subnet_ids: "[subnet-0a1b2c3d, subnet-0a1b2c4e]"

@@ -1,0 +1,21 @@
+// graydr governance metadata
+// security_tier: medium
+// cost_tier: standard
+// data_classification: internal
+// disaster_recovery_tier: tier2
+// approval_required: false
+resource MainCacheRedisCache 'Microsoft.Cache/redis@2023-04-01' = {
+  name: 'test-cache'
+  location: 'eastus'
+  properties: {
+    sku: {
+      capacity: 1
+      family: 'C'
+      name: 'Standard'
+    }
+    enableNonSslPort: false
+  }
+}
+
+output cache_endpoint string = '${MainCacheRedisCache.properties.hostName}'
+output cache_port string = '6380'

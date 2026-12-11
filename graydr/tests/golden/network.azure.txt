@@ -1,0 +1,26 @@
+// graydr governance metadata
+// security_tier: high
+// cost_tier: standard
+// data_classification: internal
+// disaster_recovery_tier: tier1
+// approval_required: false
+resource MainNetworkVnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+  name: 'test-network'
+  location: 'eastus'
+  properties: {
+    addressSpace: {
+      addressPrefixes: ['10.0.0.0/16']
+    }
+  }
+
+  // Single-subnet minimal implementation.
+  // Production deployments should expand to multiple subnets.
+  resource subnet 'subnets' = {
+    name: 'test-network-subnet'
+    properties: {
+      addressPrefix: '10.0.0.0/16'
+    }
+  }
+}
+
+output vpc_id string = '${MainNetworkVnet.id}'

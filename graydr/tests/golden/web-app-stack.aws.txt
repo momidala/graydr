@@ -1,0 +1,81 @@
+# graydr governance metadata
+# security_tier: medium
+# compliance_frameworks: SOC2
+# cost_tier: standard
+# data_classification: internal
+# disaster_recovery_tier: tier2
+# approval_required: false
+Resources:
+  StorageBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: web-app-assets
+
+  NetVpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      Tags:
+        - Key: Name
+          Value: web-app
+
+  # Two subnets in distinct AZs: ALBs, EKS clusters, and RDS subnet
+  # groups all require at least two subnets in different availability
+  # zones. CIDRs are carved from the VPC range with !Cidr; AZs are
+  # selected from the deployment region with !GetAZs.
+  NetSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref NetVpc
+      CidrBlock: !Select [0, !Cidr [10.0.0.0/16, 2, 8]]
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: web-app-a
+
+  NetSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref NetVpc
+      CidrBlock: !Select [1, !Cidr [10.0.0.0/16, 2, 8]]
+      AvailabilityZone: !Select [1, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: web-app-b
+
+  LbLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: web-app-lb
+      Type: application
+      Scheme: internet-facing
+      # subnet_ids is a YAML flow sequence (ALBs require two subnets
+      # in distinct AZs). Internet-facing traffic additionally needs
+      # an internet gateway + route table on the VPC.
+      Subnets: [!Ref NetSubnetA, !Ref NetSubnetB]
+
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: web-db subnet group
+      # subnet_ids is a YAML flow sequence (RDS subnet groups require
+      # subnets in at least two availability zones).
+      SubnetIds: [!Ref NetSubnetA, !Ref NetSubnetB]
+
+  DbCluster:
+    Type: AWS::RDS::DBCluster
+    Properties:
+      Engine: aurora-postgresql
+      MasterUsername: dbadmin
+      MasterUserPassword: changeme-not-real
+      DBSubnetGroupName: !Ref DbSubnetGroup
+
+Outputs:
+  VpcId: # template output: vpc_id
+    Value: !Ref NetVpc
+  DbEndpoint: # template output: db_endpoint
+    Value: !GetAtt DbCluster.Endpoint.Address
+  BucketUrl: # template output: bucket_url
+    Value: !GetAtt StorageBucket.RegionalDomainName
+  LbDnsName: # template output: lb_dns_name
+    Value: !GetAtt LbLoadBalancer.DNSName

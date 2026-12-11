@@ -1,0 +1,52 @@
+name: Security Audit
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: '0 0 * * *'
+
+jobs:
+  audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit
+
+      - name: Run cargo audit
+        run: cargo audit
+
+  # `actions/dependency-review-action` calls the Dependency Review API, which on
+  # a PRIVATE repository requires GitHub Advanced Security. Without it the
+  # action fails with "Dependency review is not supported on this repository"
+  # no matter what the dependencies are.
+  #
+  # SKIPPED rather than merely continue-on-error while the repo is private:
+  # continue-on-error keeps the WORKFLOW green but the check still renders red
+  # and leaves the PR mergeStateStatus UNSTABLE, so it still reads as "CI is
+  # failing" to anyone glancing at the PR. A permanently red check nobody can
+  # act on is how a whole CI suite gets tuned out — and this suite had already
+  # been ignored to the point of never running at all.
+  #
+  # The condition is on the repository's own visibility, so this starts running
+  # by itself if the repo goes public. Actual vulnerability scanning is the
+  # `cargo audit` job above, which gates on every push, PR, and nightly.
+  dependency-review:
+    name: Dependency Review
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.repository.private == false
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v4

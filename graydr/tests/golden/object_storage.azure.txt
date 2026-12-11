@@ -1,0 +1,22 @@
+// graydr governance metadata
+// security_tier: medium
+// compliance_frameworks: SOC2
+// cost_tier: standard
+// data_classification: internal
+// disaster_recovery_tier: tier2
+// approval_required: false
+resource MainStorageStorageAccount 'Microsoft.Storage/storageAccounts@2023-01-01' = {
+  name: 'test-bucket-graydr'
+  location: 'eastus'
+  kind: 'StorageV2'
+  sku: {
+    name: 'Standard_LRS'
+  }
+}
+
+resource MainStorageBlobContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-01-01' = {
+  name: 'test-bucket-graydr/default/test-bucket-graydr'
+  dependsOn: [MainStorageStorageAccount]
+}
+
+output bucket_url string = '${MainStorageStorageAccount.properties.primaryEndpoints.blob}'
